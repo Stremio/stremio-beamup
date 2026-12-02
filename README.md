@@ -32,12 +32,13 @@ This can be done in CloudFlare too in the next step, or it can be registered fro
     3. Once the zone is added, locate and note down the Zone ID. Add this to a `cloudflare_zone_id` file in the `creds/` directory.
     4. Create an API Token within CloudFlare with the permission of DNS:Edit for the zone you just created. Save this token to a `cloudflare_token` file in the `creds/` directory.
 9. Configure beamup-sync (OPTIONAL)
-    1. Create or update `creds/sync/sync.conf` with your beamup-sync settings (remotes, retention, encryption, etc.). See [scripts/beamup-sync/README.md](scripts/beamup-sync/README.md) for config details.
-    2. If you use encrypted backups over SSH, generate a sync keypair:
+    1. Copy [scripts/beamup-sync/sync.conf.example](scripts/beamup-sync/sync.conf.example) to `creds/sync/sync.conf` and fill in your beamup-sync settings (remotes, retention, encryption, etc.). See [scripts/beamup-sync/README.md](scripts/beamup-sync/README.md) for details.
+    2. If you use encrypted or signed backups, or rsync over SSH, generate a sync keypair:
        ```bash
        ssh-keygen -t ed25519 -f creds/sync/sync -C "beamup_sync_key"
        ```
        This creates `creds/sync/sync` and `creds/sync/sync.pub`.
+    3. To rebuild a lost deployer from a backup, see [Rebuilding a lost deployer](scripts/beamup-sync/README.md#rebuilding-a-lost-deployer). Provisioning does not restore anything by itself.
 10. Setup Terraform and apply configurations:
     - Run the Terraform initialization command:
       ```bash
