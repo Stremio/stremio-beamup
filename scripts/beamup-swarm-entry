@@ -8,7 +8,32 @@ set -e
 
 case "$1" in
         logs)
-                docker service logs -n 100 -t --no-task-ids --no-resolve beamup_"$2" | awk '{$2=""; print $0}'
+                # Usage: logs <app> [-f] [-t] [--tail=N] [--since=X]
+                # Only the deployer calls this, and beamup-entry validates the app and the
+                # option values. Read the app name before parsing the options, so they
+                # cannot shift it.
+                APP="$2"; shift 2
+                TAIL=100
+                PARAM=()
+                # A follow stream holds a docker process open on swarm-0, and it outlives a
+                # dropped client until the app writes another line. Cap it.
+                MAX_SECONDS=300
+                for arg in "$@"; do
+                  case "$arg" in
+                    -f|--follow) PARAM+=(-f); MAX_SECONDS=3600 ;;
+                    -t|--timestamps) PARAM+=(-t) ;;
+                    -n=*|--tail=*) TAIL="${arg#*=}" ;;
+                    --since=*) PARAM+=("$arg") ;;
+                    *) echo "Unknown option: $arg"; exit 1 ;;
+                  esac
+                done
+                # Each line is "[timestamp ]<task>@<node>   | message". Drop the task/node
+                # part, which only exposes internal IDs, and keep the message as it is.
+                # The app's stderr arrives on docker's stderr, so both go through the filter.
+                # sed -u passes each line on at once, which -f needs.
+                set -o pipefail
+                timeout "$MAX_SECONDS" docker service logs --tail="$TAIL" "${PARAM[@]}" --no-task-ids --no-resolve "beamup_$APP" 2>&1 \
+                  | sed -u -E 's/^([^ ]+ )?[^ ]+@[^ ]+ +\| ?/\1/'
                 ;;
         sync)
                 /home/beamup/beamup-sync-swarm.sh
