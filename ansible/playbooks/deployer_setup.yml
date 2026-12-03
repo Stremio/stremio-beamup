@@ -65,3 +65,92 @@
         mode: 0600
         owner: dokku
         group: dokku
+
+    # beamup-sync setup (dependencies are installed in deployer_apt.yml)
+
+    - name: Remove the previous bash implementation of beamup-sync
+      file:
+        path: /usr/local/lib/beamup
+        state: absent
+
+    - name: Install the beamup-sync scripts [1/4]
+      file:
+        path: /usr/local/lib/beamup-sync
+        state: directory
+        mode: 0755
+
+    - name: Install the beamup-sync scripts [2/4]
+      copy:
+        src: ../../scripts/beamup-sync/beamup-sync.js
+        dest: /usr/local/lib/beamup-sync/beamup-sync.js
+        mode: 0755
+
+    - name: Install the beamup-sync scripts [3/4]
+      copy:
+        src: ../../scripts/beamup-sync/lib
+        dest: /usr/local/lib/beamup-sync/
+        mode: 0644
+        directory_mode: 0755
+
+    - name: Install the beamup-sync scripts [4/4]
+      file:
+        src: /usr/local/lib/beamup-sync/beamup-sync.js
+        dest: /usr/local/bin/beamup-sync
+        state: link
+        force: true
+
+    # /etc/beamup also holds the ban list, which beamup-entry reads as the dokku user:
+    # the directory must stay world-readable. Secrets inside it have their own modes.
+    - name: Ensure /etc/beamup exists
+      file:
+        path: /etc/beamup
+        state: directory
+        owner: root
+        group: root
+        mode: 0755
+
+    - name: Check if local beamup sync config exists
+      stat:
+        path: "{{ playbook_dir }}/../../creds/sync/sync.conf"
+      register: beamup_sync_conf_local
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Install beamup sync config when present locally
+      copy:
+        src: ../../creds/sync/sync.conf
+        dest: /etc/beamup/sync.conf
+        mode: 0600
+      when: beamup_sync_conf_local.stat.exists
+
+    - name: Check optional local beamup sync SSH keys
+      stat:
+        path: "{{ playbook_dir }}/../../creds/sync/{{ item }}"
+      loop:
+        - sync
+        - sync.pub
+      register: beamup_sync_keys_local
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Ensure /etc/beamup/keys exists when SSH keys are provided
+      file:
+        path: /etc/beamup/keys
+        state: directory
+        owner: root
+        group: root
+        mode: 0700
+      when: (beamup_sync_keys_local.results | selectattr('stat.exists', 'equalto', true) | list | length) > 0
+
+    - name: Install beamup sync SSH keys when present locally
+      copy:
+        src: "{{ item.stat.path }}"
+        dest: "/etc/beamup/keys/{{ item.item }}"
+        owner: root
+        group: root
+        mode: "{{ '0644' if item.item.endswith('.pub') else '0600' }}"
+      loop: "{{ beamup_sync_keys_local.results }}"
+      when: item.stat.exists
+      no_log: "{{ not item.item.endswith('.pub') }}"
