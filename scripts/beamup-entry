@@ -151,9 +151,16 @@ then
 
         if [ "$1" = "logs" ];
         then
+                # Only these options reach swarm-0, so the user cannot change its command or app
+                LOG_OPT='^(-f|--follow|-t|--timestamps|(-n|--tail)=([0-9]{1,6}|all)|--since=[0-9A-Za-z:.+-]{1,40})$'
+                for arg in "${@:3}"; do
+                    [[ "$arg" =~ $LOG_OPT ]] || { send_git_error "Invalid logs option. Allowed: -f, -t, --tail=N, --since=X"; exit 1; }
+                done
+
                 case "$APP_NAME" in
-                        ${GITHUB_USER_HASHED}-*) ssh -T -i /home/dokku/.ssh/id_ed25519_sync beamup@stremio-beamup-swarm-0 $1 $APP_NAME;;
-                        *)  exit 1 ;;
+                    # LogLevel=ERROR keeps swarm-0's login banner out of the user's logs
+                    ${GITHUB_USER_HASHED}-*) ssh -T -o LogLevel=ERROR -i /home/dokku/.ssh/id_ed25519_sync beamup@stremio-beamup-swarm-0 logs "$APP_NAME" "${@:3}";;
+                    *)  exit 1 ;;
                 esac
         elif [ "$1" = "config:set" ];
         then
