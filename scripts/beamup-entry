@@ -124,6 +124,15 @@ then
                 exit 1
             fi
 
+            # Only the owner can delete an addon
+            case "$ADDON_NAME" in
+                ${GITHUB_USER_HASHED}-*) ;;
+                *)
+                    send_git_error "ERROR: You can only delete your own addons."
+                    exit 1
+                    ;;
+            esac
+
             echo "INFO: [$USER] Calling  addon deletion script for $ADDON_NAME at $(date)" >&2
             echo "" >&2  # Forces stdout to flush
 
