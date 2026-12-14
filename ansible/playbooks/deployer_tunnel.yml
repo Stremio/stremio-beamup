@@ -95,19 +95,23 @@
         #        owner: dokku
         #        group: dokku
 
-    - name: Copy the secure tunnnel service file
+    - name: Run the docker registry
+      shell: 'docker inspect beamup_control_registry >/dev/null 2>&1 || docker run -d --name beamup_control_registry --restart=always -p 127.0.0.1:5000:5000 -v /var/lib/registry:/var/lib/registry registry:3'
+
+    # The tunnels run as root
+    - name: Discover SSH keys of the swarm nodes' private IPs and add to root's known_hosts
+      shell: 'ssh-keyscan -T 10 {{ item }} >> /root/.ssh/known_hosts'
+      loop: "{{ swarm_private_ips.split(',') }}"
+
+    - name: Copy the secure tunnel service file
       copy:
         src: ../../secure-tunnel-swarm.service
-        dest: /etc/systemd/system/secure-tunnel.service
+        dest: /etc/systemd/system/secure-tunnel@.service
 
-    - name: Copy the secure tunnnel service file
-      copy:
-        src: ../../secure-tunnel-swarm.service
-        dest: /etc/systemd/system/secure-tunnel.service
-
-    - name: Start the secure tunnnel service file
+    - name: Start one secure tunnel per swarm node
       systemd:
-        name: secure-tunnel.service
+        name: "secure-tunnel@{{ item }}.service"
         enabled: yes
-        masked: no
         state: started
+        daemon_reload: yes
+      loop: "{{ swarm_private_ips.split(',') }}"

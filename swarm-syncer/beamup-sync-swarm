@@ -144,7 +144,8 @@ async function getPortMapping() {
 
 async function getConfigs() {
 	const [{ repositories }, portMapping] = await Promise.all([getImages(), getPortMapping()])
-	let startPort = Math.max.apply(null, Object.values(portMapping)) || START_PORT
+	const usedPorts = Object.values(portMapping)
+	let startPort = usedPorts.length ? Math.max(...usedPorts) : START_PORT
 	const apps = repositories.map(imageName => {
 		const name = imageName.split('/').pop()
 		const fullImageName = `localhost:5000/${imageName}:latest`

@@ -50,7 +50,7 @@ SWARM_SERVER="beamup@stremio-beamup-swarm-0"
 DOMAIN="{{ domain }}"  # Set your domain here
 
 # Other vars:
-DOCKER_REGISTRY_SERVER=$SWARM_SERVER
+REGISTRY_CONTAINER=beamup_control_registry # runs on this host (the deployer)
 TIME_TO_WAIT=30
 TOTAL_APP_LIMIT=400
 DOKKU_SSH_PRIVATE_KEY=/home/dokku/.ssh/id_ed25519
@@ -155,13 +155,13 @@ delete_from_docker_registry() {
     echo
     echo "------------------------------------------"
     echo "Deleting from Docker Registry..."
-    if ! ssh -i $DOKKU_SSH_PRIVATE_KEY -q $DOCKER_REGISTRY_SERVER "sudo rm -rf /var/lib/registry/docker/registry/v2/repositories/dokku/$ADDON_NAME/"; then
+    if ! docker exec $REGISTRY_CONTAINER rm -rf "/var/lib/registry/docker/registry/v2/repositories/dokku/$ADDON_NAME/"; then
         echo "Error: Failed to delete repository in Docker Registry."
         exit 1
     fi
 
     # Verification
-    if ssh -i $DOKKU_SSH_PRIVATE_KEY -q $DOCKER_REGISTRY_SERVER "curl -s http://localhost:5000/v2/_catalog?n=${TOTAL_APP_LIMIT} | jq -e '.repositories[] | select(. == \"dokku/$ADDON_NAME\")'"; then
+    if curl -s "http://localhost:5000/v2/_catalog?n=${TOTAL_APP_LIMIT}" | jq -e --arg repo "dokku/$ADDON_NAME" '.repositories[] | select(. == $repo)'; then
         echo "Error: Repository still exists in Docker Registry."
         exit 1
     else
@@ -300,7 +300,7 @@ validate_addon_name "$ADDON_NAME"
 echo "Running script with the following settings:"
 echo "Addon Name: $ADDON_NAME"
 echo "Swarm Server: $SWARM_SERVER"
-echo "Docker Registry Server: $DOCKER_REGISTRY_SERVER"
+echo "Docker Registry: $REGISTRY_CONTAINER container on this host"
 #echo "Dokku Server: $DOKKU_SERVER"
 echo "Domain: $DOMAIN"
 #echo "CloudFlare Zone ID: $CLOUDFLARE_ZONE_ID"

@@ -20,7 +20,6 @@ data "template_file" "ssh_tunnel_service" {
 
   vars = {
     username = var.username
-    target   = local.swarm_manager_public_ip
   }
 }
 
