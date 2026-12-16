@@ -16,6 +16,24 @@
         owner: '{{ username }}'
         group: '{{ username }}'
 
+    # The DNS record is a wildcard, so any name can reach nginx
+    - name: Answer 404 to names that are not an addon
+      copy:
+        dest: /etc/nginx/sites-available/default
+        content: |
+          server {
+                  listen 80 default_server;
+                  listen [::]:80 default_server;
+                  return 404;
+          }
+
+    # The addons' logs are big, and the default keeps 14 old files
+    - name: Keep only one old nginx log
+      lineinfile:
+        path: /etc/logrotate.d/nginx
+        regexp: '^\s*rotate \d+'
+        line: "\trotate 1"
+
     - name: Make sure the nginx service is enabled
       systemd:
         name: nginx

@@ -28,10 +28,4 @@ data "template_file" "beamup_sync_swarm" {
   template = file("${var.project_dir}/ansible/files/beamup-sync-swarm.sh.tpl")
 
   depends_on = [cherryservers_server.swarm]
-
-  vars = {
-    cloudflare_token   = "${trimspace(file("${var.project_dir}/creds/cloudflare_token"))}"
-    cloudflare_zone_id = "${trimspace(file("${var.project_dir}/creds/cloudflare_zone_id"))}"
-    cf_origin_ips      = "${cherryservers_server.swarm.0.ip_addresses[0].address}"
-  }
 }

@@ -27,15 +27,6 @@
     swarm_hostnames: "{{ range(0, groups['swarm'] | length) | map('regex_replace', '^(.*)$', 'stremio-beamup-swarm-\\1') | list }}"
     tunnel_units: "{{ swarm_private_ips.split(',') | map('regex_replace', '^(.*)$', 'secure-tunnel@\\1.service') | list }}"
   tasks:
-    - name: Upload deployer SSH tunnel key for user dokku
-      copy:
-        src: ../../id_ed25519_deployer_tunnel
-        dest: /home/dokku/.ssh/id_ed25519
-        mode: 0600
-        owner: dokku
-        group: dokku
-
-
     - name: Upload deployer SSH tunnel key for user {{ username }}
       copy:
         src: ../../id_ed25519_deployer_tunnel

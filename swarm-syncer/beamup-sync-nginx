@@ -1,0 +1,92 @@
+#!/usr/bin/env nodejs
+
+// Writes this node's nginx config for the addons in the swarm, and reloads nginx if it changed.
+// Runs on every swarm node (all are managers) after a deploy, and from cron so that a node
+// that was down during a deploy catches up.
+
+const fs = require('fs')
+const http = require('http')
+const { execFileSync } = require('child_process')
+
+const STACK = 'beamup'
+
+const APP_NGINX_TMPL = (appName, port) => `proxy_cache_path /var/lib/nginx/cache_${appName} levels=1:2 keys_zone=${appName}_cache:10m max_size=1g inactive=10m use_temp_path=off manager_files=50000 manager_threshold=10000ms manager_sleep=1ms loader_files=2000 loader_threshold=1000ms loader_sleep=2ms;
+upstream ${appName} {
+        server 127.0.0.1:${port};
+        keepalive 300;
+}
+
+server {
+        server_name ~^${appName}\\.;
+        access_log     /var/log/nginx/nginx.vhost.access.log;
+        error_log      /var/log/nginx/nginx.vhost.error.log;
+        #listen     443;
+        #ssl        on;
+        #ssl_certificate  /etc/nginx/cert.pem;
+        #ssl_certificate_key /etc/nginx/cert.key;
+        listen 80;
+        location / {
+                if ($request_method = 'OPTIONS') {
+                       add_header 'Access-Control-Allow-Origin' '*';
+                       add_header 'Access-Control-Allow-Methods' 'GET,HEAD,PUT,PATCH,POST,DELETE';
+                       # 2 days
+                       add_header 'Access-Control-Max-Age' 172800;
+                       return 204;
+                }
+                proxy_pass http://${appName};
+                proxy_http_version 1.1;
+                proxy_set_header Connection "";
+                proxy_cache ${appName}_cache;
+                proxy_cache_use_stale error timeout http_500 http_502 http_503 http_504 updating;
+                # this setting is too much, cause with two layers of cache it means that the top layer will index a stale resp
+                #proxy_cache_background_update on;
+                proxy_cache_lock on;
+                proxy_hide_header X-Powered-By;
+                proxy_buffering on;
+                proxy_cache_valid 200 302 2h;
+                add_header X-Cache-Status $upstream_cache_status;
+        }
+}
+
+`
+
+const getServices = () => new Promise((resolve, reject) => {
+	http.get({ socketPath: '/var/run/docker.sock', path: '/services' }, res => {
+		let body = ''
+		res.on('data', d => body += d)
+		res.on('error', reject)
+		res.on('end', () => res.statusCode === 200 ? resolve(JSON.parse(body)) : reject(new Error(`docker: ${body.trim()}`)))
+	}).on('error', reject)
+})
+
+const nginxCfg = process.argv[2]
+if (!(nginxCfg && nginxCfg.endsWith('.conf'))) {
+	console.log('usage: beamup-sync-nginx <path to nginx config>')
+	process.exit(1)
+}
+
+getServices().then(services => {
+	const cfg = services
+		.filter(s => s.Spec.Labels['com.docker.stack.namespace'] === STACK && s.Endpoint.Ports)
+		.map(s => ({ name: s.Spec.Name.slice(STACK.length + 1), port: s.Endpoint.Ports[0].PublishedPort }))
+		.sort((a, b) => a.name < b.name ? -1 : 1)
+		.map(app => APP_NGINX_TMPL(app.name, app.port))
+		.join('\n')
+	const write = content => {
+		const tmp = `${nginxCfg}.${process.pid}`
+		fs.writeFileSync(tmp, content)
+		fs.renameSync(tmp, nginxCfg)
+	}
+	const old = fs.existsSync(nginxCfg) ? fs.readFileSync(nginxCfg, 'utf8') : ''
+	if (cfg === old) return
+	write(cfg)
+	try {
+		execFileSync('sudo', ['systemctl', 'reload-or-restart', 'nginx'], { stdio: 'inherit' })
+	} catch (err) {
+		write(old) // so the next run tries again
+		throw err
+	}
+}).catch(err => {
+	console.error(`beamup-sync-nginx: ${err.message}`)
+	process.exit(1)
+})

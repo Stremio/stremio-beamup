@@ -38,6 +38,13 @@ case "$1" in
         sync)
                 /home/beamup/beamup-sync-swarm.sh
                 ;;
+        sync-nginx)
+                beamup-sync-nginx /home/beamup/apps.conf
+                ;;
+        nginx-apps)
+                # The addons this node's nginx serves
+                sed -n 's/^upstream \(.*\) {$/\1/p' /home/beamup/apps.conf
+                ;;
         swarm-nodes)
                 docker node ls
                 ;;

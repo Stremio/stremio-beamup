@@ -23,3 +23,18 @@
               minute: 30
               hour: 5
               weekday: "2,5"
+
+- name: Configure the cron task that updates nginx's addons
+  hosts: swarm
+  roles:
+    - role: manala.cron
+      manala_cron_files:
+        - file: beamup-sync-nginx
+          user: beamup
+          environment:
+            - PATH: /usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+          jobs:
+            # Deploys already update every node. This is for a node that was down during one
+            - name: Update nginx's addons
+              job: "beamup-swarm-entry sync-nginx 2>&1 | logger -t beamup-sync-nginx"
+              minute: "*/5"

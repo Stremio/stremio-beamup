@@ -57,6 +57,12 @@ dokku ps:stop "$APP" >/dev/null
 # TODO -q
 ssh -T -i /home/dokku/.ssh/id_ed25519_sync beamup@stremio-beamup-swarm-0 sync
 
+# swarm-0 deployed the addon, the other nodes only have to add it to their nginx
+for NODE in {% for i in range(1, groups['swarm'] | length) %}stremio-beamup-swarm-{{ i }} {% endfor %}; do
+  ssh -q -T -o ConnectTimeout=5 -i /home/dokku/.ssh/id_ed25519_sync "beamup@$NODE" sync-nginx ||
+    echo " !     $NODE did not update its nginx, it retries every 5 minutes"
+done
+
 # beamup-panel URL
 # https://github.com/Stremio/beamup-panel
 echo

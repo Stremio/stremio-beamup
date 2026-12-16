@@ -6,7 +6,7 @@
 
 # When the sync fails or refuses (see beamup-sync-swarm), deploy nothing rather than an older
 # apps.yaml. At first provisioning the tunnels don't exist yet and the sync always fails.
-beamup-sync-swarm apps.yaml apps.conf || { echo "Sync failed; nothing deployed."; exit 0; }
+beamup-sync-swarm apps.yaml || { echo "Sync failed; nothing deployed."; exit 0; }
 APPS_COUNT=`cat apps.yaml | grep image | wc -l`
 if [ $APPS_COUNT -gt 0 ] ; then
 	docker stack deploy --prune --compose-file apps.yaml beamup
