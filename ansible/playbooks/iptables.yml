@@ -129,6 +129,23 @@
         comment: Accept ICMP echo/pings
       notify: Save iptables rules
 
+    # Answer TCP packets from the other nodes that no rule above accepts with a reset instead of dropping them.
+    # After a node reboots, the other nodes still send on their connections from before (swarm managers on 2377,
+    # the deployer's registry tunnels on 22). Dropped, they retry for up to ~15 minutes.
+    # Private addresses only: on public traffic, a stray packet could reset a healthy connection
+    - name: Reset TCP packets from private addresses that are not accepted
+      iptables:
+        chain: INPUT
+        protocol: tcp
+        source: "{{ item }}"
+        jump: REJECT
+        reject_with: tcp-reset
+        comment: Reset private TCP packets that are not accepted
+      loop:
+        - 10.0.0.0/8
+        - 192.168.0.0/16
+      notify: Save iptables rules
+
 
     #To disable access to registry from outside (Internet) to avoid https://dreher.in/blog/unprotected-container-registries
     #
