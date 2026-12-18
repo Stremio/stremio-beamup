@@ -162,7 +162,7 @@ resource "null_resource" "deployer_tunnel_setup" {
   }
 
   provisioner "local-exec" {
-    command = "ansible-playbook -T 30 -b -u ${var.username} --ssh-extra-args='-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no' --inventory=${var.terraform_inventory_path} --extra-vars 'username=${var.username}' ${var.project_dir}/ansible/playbooks/deployer_tunnel.yml"
+    command = "ansible-playbook -T 30 -b -u ${var.username} --ssh-extra-args='-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no' --inventory=${var.terraform_inventory_path} --extra-vars 'username=${var.username} swarm_private_ips=${join(",", local.swarm_public_ips)}' ${var.project_dir}/ansible/playbooks/deployer_tunnel.yml"
 
     environment = {
       TF_STATE = "./"
