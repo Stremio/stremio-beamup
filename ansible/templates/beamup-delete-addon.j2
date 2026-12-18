@@ -52,7 +52,6 @@ DOMAIN="{{ domain }}"  # Set your domain here
 # Other vars:
 REGISTRY_CONTAINER=beamup_control_registry # runs on this host (the deployer)
 TIME_TO_WAIT=30
-TOTAL_APP_LIMIT=800
 DOKKU_SSH_PRIVATE_KEY=/home/dokku/.ssh/id_ed25519
 LOG_FILE="/home/dokku/beamup-delete-addon.log"
 
@@ -160,14 +159,19 @@ delete_from_docker_registry() {
         exit 1
     fi
 
-    # Verification
-    if curl -s "http://localhost:5000/v2/_catalog?n=${TOTAL_APP_LIMIT}" | jq -e --arg repo "dokku/$ADDON_NAME" '.repositories[] | select(. == $repo)'; then
-        echo "Error: Repository still exists in Docker Registry."
-        exit 1
-    else
+    # Verification: ask about this repository only, so no list and no limit are needed
+    local code
+    code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:5000/v2/dokku/$ADDON_NAME/tags/list")
+    if [[ "$code" == "404" ]]; then
         echo "Repository successfully deleted from Docker Registry."
         echo "------------------------------------------"
         echo
+    elif [[ "$code" == "200" ]]; then
+        echo "Error: Repository still exists in Docker Registry."
+        exit 1
+    else
+        echo "Error: Could not check the Docker Registry (HTTP $code)."
+        exit 1
     fi
 }
 
