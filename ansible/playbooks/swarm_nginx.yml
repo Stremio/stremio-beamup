@@ -34,6 +34,21 @@
         regexp: '^\s*rotate \d+'
         line: "\trotate 1"
 
+    # Each node can hold more than 10,000 connections from Cloudflare.
+    # Debian's default is 768 per worker and 1024 open files.
+    - name: Raise the nginx connection limit
+      lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*worker_connections\s'
+        line: "\tworker_connections 2000;"
+
+    - name: Raise the nginx open files limit
+      lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*worker_rlimit_nofile\s'
+        line: "worker_rlimit_nofile 65535;"
+        insertafter: '^worker_processes'
+
     - name: Make sure the nginx service is enabled
       systemd:
         name: nginx
