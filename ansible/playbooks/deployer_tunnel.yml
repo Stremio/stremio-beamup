@@ -1,9 +1,31 @@
+# The registry on the deployer and one SSH tunnel per swarm node. Terraform runs this again when the
+# deployer is replaced or the list of swarm nodes changes (null_resource.deployer_registry_tunnels),
+# so every task here can run any number of times.
+#
+# Extra vars: username, swarm_private_ips (comma separated, the addresses the tunnels connect to).
+
+# The tunnels log in with the deployer's sync key, so the swarm nodes must accept it before the
+# tunnels start. Only the sync key has the beamup-swarm-entry forced command, so its line is
+# replaced, and the key of a replaced deployer goes away with it.
+- hosts: swarm
+  become: false
+  vars:
+    sync_key: "{{ lookup('file', playbook_dir + '/../../id_ed25519_deployer_sync.pub') }}"
+  tasks:
+    - name: Allow the deployer's sync key (beamup-swarm-entry commands and the registry tunnel)
+      lineinfile:
+        path: "/home/{{ username }}/.ssh/authorized_keys"
+        regexp: '^command="beamup-swarm-entry '
+        line: 'command="beamup-swarm-entry $SSH_ORIGINAL_COMMAND",restrict,port-forwarding,permitlisten="localhost:5000",permitopen="localhost:5000" {{ sync_key }}'
+
 - hosts: deployer
   vars:
     user_homes:
       - { name: "root", home: "/root" }
       - { name: "{{ username }}", home: "/home/{{ username }}" }
       - { name: "dokku", home: "/home/dokku" }
+    swarm_hostnames: "{{ range(0, groups['swarm'] | length) | map('regex_replace', '^(.*)$', 'stremio-beamup-swarm-\\1') | list }}"
+    tunnel_units: "{{ swarm_private_ips.split(',') | map('regex_replace', '^(.*)$', 'secure-tunnel@\\1.service') | list }}"
   tasks:
     - name: Upload deployer SSH tunnel key for user dokku
       copy:
@@ -22,29 +44,29 @@
         owner: '{{ username }}'
         group: '{{ username }}'
 
-   
-    - name: Discover SSH keys for all swarm nodes and add to known_hosts
-      shell: 'ssh-keyscan -T 10 {{ item.0 }} >> {{ item.1.home }}/.ssh/known_hosts'
-      loop: "{{ groups['swarm'] | product(user_homes) | list }}"
-      when: groups['swarm'] is defined and groups['swarm'] | length > 0 
+    # Every address and name the deployer uses for a swarm node: the inventory addresses, the
+    # stremio-beamup-swarm-N names, and the private addresses the tunnels connect to.
+    # ssh-keyscan exits 0 with no output when a node refuses the connection, so an empty answer
+    # is retried and then fails the task instead of leaving a node without a key.
+    - name: Scan the host keys of the swarm nodes
+      command: "ssh-keyscan -T 10 -t ed25519 {{ item }}"
+      register: swarm_host_keys
+      changed_when: false
+      until: swarm_host_keys.stdout | trim != ''
+      retries: 6
+      delay: 10
+      loop: "{{ (groups['swarm'] + swarm_hostnames + swarm_private_ips.split(',')) | unique }}"
 
-    # Discover SSH keys by names
-    - name: Determine the number of swarm nodes
-      set_fact:
-        swarm_node_count: "{{ groups['swarm'] | length }}"
+    # known_hosts replaces the key of a host that was rebuilt instead of adding a second line.
+    - name: Add the swarm nodes' host keys to known_hosts
+      known_hosts:
+        path: "{{ item.0.home }}/.ssh/known_hosts"
+        name: "{{ item.1.item }}"
+        key: "{{ item.1.stdout | trim }}"
+      loop: "{{ user_homes | product(swarm_host_keys.results) | list }}"
+      loop_control:
+        label: "{{ item.0.name }}: {{ item.1.item }}"
 
-    - name: Generate hostnames dynamically
-      set_fact:
-        hostnames: "{{ hostnames | default([]) + ['stremio-beamup-swarm-' ~ item] }}"
-      loop: "{{ range(0, swarm_node_count | int) | list }}"
-
-
-    - name: Discover SSH keys for dynamically generated hostnames and add to known_hosts
-      shell: 'ssh-keyscan -T 10 {{ item.0 }} >> {{ item.1.home }}/.ssh/known_hosts'
-      loop: "{{ hostnames | product(user_homes) | list }}"
-      when: hostnames is defined and hostnames | length > 0
-
-    
     # Fix file permissions
     - name: Fix file permissions for known_hosts in each user's home
       file:
@@ -54,54 +76,25 @@
         mode: '0600'
       loop: "{{ user_homes }}"
 
-
-
-          #    - name: Discover SSH keys for all swarm nodes and add to known_hosts
-          #      shell: 'ssh-keyscan -T 10 {{ hostvars[host].ansible_host }} >> {{ item.home }}/.ssh/known_hosts'
-          #      loop:
-          #        - { name: "root", home: "/root" }
-          #        - { name: "{{ username }}", home: "/home/{{ username }}" }
-          #        - { name: "dokku", home: "/home/dokku" }
-          #      with_items: "{{ groups['swarm'] }}"
-          #      when: groups['swarm'] is defined
-          #
-          #    - name: Discover SSH keys [1/6]
-          #      shell: 'ssh-keyscan -T 10 {{ swarm_0_ip }} >> /root/.ssh/known_hosts'
-          #
-          #    - name: Discover SSH keys [2/6]
-          #      shell: 'ssh-keyscan -T 10 {{ swarm_1_ip }} >> /root/.ssh/known_hosts'
-          #
-          #    - name: Discover SSH keys [3/6]
-          #      shell: 'ssh-keyscan -T 10 {{ swarm_0_ip }} >> /home/{{ username }}/.ssh/known_hosts'
-          #
-          #    - name: Discover SSH keys [4/6]
-          #      shell: 'ssh-keyscan -T 10 {{ swarm_1_ip }} >> /home/{{ username }}/.ssh/known_hosts'
-          #
-          #    - name: Discover SSH keys [5/6]
-          #      shell: 'ssh-keyscan -T 10 {{ swarm_0_name }} >> /home/dokku/.ssh/known_hosts'
-          #
-          #    - name: Discover SSH keys [6/6]
-          #      shell: 'ssh-keyscan -T 10 {{ swarm_1_name }} >> /home/dokku/.ssh/known_hosts'
-
-        #    - name: Fix file permissions [1/2]
-        #      file:
-        #        path: '/home/{{ username }}/.ssh/known_hosts'
-        #        owner: '{{ username }}'
-        #        group: '{{ username }}'
-        #
-        #    - name: Fix file permissions [2/2]
-        #      file:
-        #        path: '/home/dokku/.ssh/known_hosts'
-        #        owner: dokku
-        #        group: dokku
-
-    - name: Run the docker registry
-      shell: 'docker inspect beamup_control_registry >/dev/null 2>&1 || docker run -d --name beamup_control_registry --restart=always -p 127.0.0.1:5000:5000 -v /var/lib/registry:/var/lib/registry registry:3'
-
-    # The tunnels run as root
-    - name: Discover SSH keys of the swarm nodes' private IPs and add to root's known_hosts
-      shell: 'ssh-keyscan -T 10 {{ item }} >> /root/.ssh/known_hosts'
-      loop: "{{ swarm_private_ips.split(',') }}"
+    # The registry has no authentication, so nothing but this host may reach it. On a Docker
+    # bridge every container on the same bridge, Dokku's builds included, reaches it at its
+    # bridge address: -p 127.0.0.1:5000 only limits the published port, and the DOCKER-USER rules
+    # never see traffic inside a bridge. On the host's network, with the API and the debug
+    # listener on 127.0.0.1, only this host and the tunnels reach it.
+    # The label marks this setup, so an older registry container is replaced.
+    - name: Run the docker registry, listening on 127.0.0.1 only
+      shell: |
+        if [ "$(docker inspect -f '{% raw %}{{ index .Config.Labels "beamup.registry" }}{% endraw %}' beamup_control_registry 2>/dev/null)" = host-loopback ]; then
+          exit 0
+        fi
+        docker rm -f beamup_control_registry >/dev/null 2>&1 || true
+        docker run -d --name beamup_control_registry --restart=always --network host \
+          --label beamup.registry=host-loopback \
+          -e REGISTRY_HTTP_ADDR=127.0.0.1:5000 -e REGISTRY_HTTP_DEBUG_ADDR=127.0.0.1:5001 \
+          -v /var/lib/registry:/var/lib/registry registry:3 >/dev/null
+        echo replaced
+      register: registry_run
+      changed_when: "'replaced' in registry_run.stdout"
 
     - name: Copy the secure tunnel service file
       copy:
@@ -110,8 +103,22 @@
 
     - name: Start one secure tunnel per swarm node
       systemd:
-        name: "secure-tunnel@{{ item }}.service"
+        name: "{{ item }}"
         enabled: yes
         state: started
         daemon_reload: yes
-      loop: "{{ swarm_private_ips.split(',') }}"
+      loop: "{{ tunnel_units }}"
+
+    - name: Find the tunnels of nodes that are no longer in the swarm
+      shell: |
+        { systemctl list-units --all --plain --no-legend 'secure-tunnel@*' | awk '{print $1}'
+          ls /etc/systemd/system/multi-user.target.wants/ | grep '^secure-tunnel@' || true; } | sort -u
+      register: existing_tunnel_units
+      changed_when: false
+
+    - name: Stop and disable them
+      systemd:
+        name: "{{ item }}"
+        enabled: no
+        state: stopped
+      loop: "{{ existing_tunnel_units.stdout_lines | reject('in', tunnel_units) | list }}"

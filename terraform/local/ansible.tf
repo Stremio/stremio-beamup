@@ -129,7 +129,7 @@ resource "null_resource" "ansible_swarm_disable_swap" {
 }
 
 resource "null_resource" "hosts_firewall" {
-  depends_on = [null_resource.deployer_tunnel_setup, null_resource.swarm_deployer_script]
+  depends_on = [null_resource.deployer_registry_tunnels, null_resource.swarm_deployer_script]
 
   provisioner "local-exec" {
     command = "ansible -T 30 -b -u ${var.username} -m apt -a 'name=iptables-persistent state=present update_cache=yes' --ssh-extra-args='-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no' --inventory=${var.terraform_inventory_path} all"
