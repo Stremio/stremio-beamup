@@ -43,7 +43,8 @@ CLOUDFLARE_API_TOKEN=$(< "./creds/cloudflare_token")
 CLOUDFLARE_ZONE_ID=$(< "./creds/cloudflare_zone_id")
 
 # Other vars:
-DOCKER_REGISTRY_SERVER=$SWARM_SERVER
+DOCKER_REGISTRY_SERVER=$DOKKU_SERVER  # the registry runs on the deployer, in this container:
+REGISTRY_CONTAINER=beamup_control_registry
 TIME_TO_WAIT=30
 
 
@@ -95,7 +96,7 @@ delete_from_docker_registry() {
     echo
     echo "------------------------------------------"
     echo "Deleting from Docker Registry..."
-    if ! ssh -q $DOCKER_REGISTRY_SERVER "sudo rm -rf /var/lib/registry/docker/registry/v2/repositories/dokku/$ADDON_NAME/"; then
+    if ! ssh -q $DOCKER_REGISTRY_SERVER "sudo docker exec $REGISTRY_CONTAINER rm -rf /var/lib/registry/docker/registry/v2/repositories/dokku/$ADDON_NAME/"; then
         echo "Error: Failed to delete repository in Docker Registry."
         exit 1
     fi
