@@ -58,6 +58,9 @@
           [Service]
           ExecStartPre=/usr/local/bin/beamup-nginx-wait
           TimeoutStartSec=420
+          # Nothing else starts a failed nginx (the 5-minute sync only reloads a running one)
+          Restart=on-failure
+          RestartSec=30
 
     # The addons' logs are big, and the default keeps 14 old files
     - name: Keep only one old nginx log

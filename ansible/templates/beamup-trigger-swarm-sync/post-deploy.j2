@@ -55,7 +55,7 @@ dokku ps:stop "$APP" >/dev/null
 
 # trigger swarm sync
 # TODO -q
-ssh -T -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -i /home/dokku/.ssh/id_ed25519_sync beamup@stremio-beamup-swarm-0 sync
+ssh -T -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -i /home/dokku/.ssh/id_ed25519_sync beamup@stremio-beamup-swarm-0 sync
 
 # swarm-0 deployed the addon, the other nodes only have to add it to their nginx
 for NODE in {% for i in range(1, groups['swarm'] | length) %}stremio-beamup-swarm-{{ i }} {% endfor %}; do

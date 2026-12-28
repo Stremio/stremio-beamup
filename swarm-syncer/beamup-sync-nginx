@@ -3,8 +3,8 @@
 // Writes this node's nginx config for the addons in the swarm, and reloads nginx if it changed.
 // Runs on every swarm node (all are managers) after a deploy, from cron so that a node that
 // missed a deploy catches up, and before nginx starts (beamup-nginx-wait, with --no-reload).
-// Always through `beamup-swarm-entry sync-nginx` or beamup-nginx-wait, which hold a lock so
-// that two runs never write the file at the same time.
+// Always through `beamup-swarm-entry sync-nginx` (as beamup) or beamup-nginx-wait, which hold a
+// lock so that two runs never write the file at the same time.
 
 const fs = require('fs')
 const http = require('http')
@@ -74,7 +74,7 @@ if (!(nginxCfg && nginxCfg.endsWith('.conf'))) {
 }
 
 getServices().then(services => {
-	const addons = services.filter(s => s.Spec.Labels['com.docker.stack.namespace'] === STACK)
+	const addons = services.filter(s => (s.Spec.Labels || {})['com.docker.stack.namespace'] === STACK)
 	addons.filter(s => !publishedPort(s)).forEach(s => console.error(`beamup-sync-nginx: ${s.Spec.Name} has no published port, left out`))
 	const cfg = addons
 		.filter(s => publishedPort(s))

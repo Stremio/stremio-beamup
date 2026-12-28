@@ -10,4 +10,5 @@ beamup-sync-swarm apps.yaml || { echo "Sync failed; nothing deployed."; exit 0; 
 APPS_COUNT=`cat apps.yaml | grep image | wc -l`
 if [ $APPS_COUNT -gt 0 ] ; then
 	docker stack deploy --prune --compose-file apps.yaml beamup
+	beamup-swarm-entry sync-nginx || echo "Warning: this node's nginx did not update, it retries every 5 minutes"
 fi
