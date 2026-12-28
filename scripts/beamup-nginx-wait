@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+
+# Runs before nginx starts (ExecStartPre, see swarm_nginx.yml). A node that comes back after being
+# down still has the addons from before in its nginx config, and until Docker's routing mesh is up
+# every addon's port refuses connections. While nginx is not started, Cloudflare cannot connect to
+# this node and uses another one; once nginx answers, its answers count. So wait until this node is
+# back in the swarm, write the current config, and wait until the addons' ports answer.
+#
+# Never keeps nginx down for good: after WAIT_SECONDS it gives up and nginx starts with the config
+# it has. Always exits 0.
+
+WAIT_SECONDS=300
+CONF=/home/beamup/apps.conf
+end=$(( $(date +%s) + WAIT_SECONDS ))
+left() { [ "$(date +%s)" -lt "$end" ]; }
+log() { echo "beamup-nginx-wait: $*"; }
+
+if ! command -v docker >/dev/null; then
+	log "no docker here, nothing to wait for"
+	exit 0
+fi
+
+# 1. This node is back in the swarm, as a ready manager (every node is one).
+while left; do
+	state=$(docker info --format '{{.Swarm.LocalNodeState}} {{.Swarm.ControlAvailable}}' 2>/dev/null)
+	case "$state" in
+		"inactive "*) log "not part of a swarm, nothing to wait for"; exit 0 ;;
+		"active true") [ "$(docker node inspect self --format '{{.Status.State}}' 2>/dev/null)" = ready ] && break ;;
+	esac
+	sleep 3
+done
+left || { log "the swarm was not ready after ${WAIT_SECONDS}s, starting nginx anyway"; exit 0; }
+
+# 2. The current addons, without reloading nginx (it is not running yet).
+runuser -u beamup -- flock -w 60 /run/lock/beamup-sync-nginx.lock timeout 60 beamup-sync-nginx --no-reload "$CONF" \
+	|| log "could not write the current config, starting with the one from before"
+
+# 3. The routing mesh answers on the addons' ports: any HTTP answer from one of the first three
+#    will do (an addon may be down; three that all fail means the mesh is not up yet).
+ports=$(sed -n 's/^ *server 127\.0\.0\.1:\([0-9]*\);$/\1/p' "$CONF" | head -3)
+[ -n "$ports" ] || { log "no addons yet"; exit 0; }
+while left; do
+	for p in $ports; do
+		[ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/")" != 000 ] && { log "ready"; exit 0; }
+	done
+	sleep 3
+done
+log "the addons did not answer after ${WAIT_SECONDS}s, starting nginx anyway"
+exit 0

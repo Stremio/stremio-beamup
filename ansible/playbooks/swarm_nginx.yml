@@ -27,6 +27,38 @@
                   return 404;
           }
 
+    - name: Enable the 404 server
+      file:
+        src: /etc/nginx/sites-available/default
+        dest: /etc/nginx/sites-enabled/default
+        state: link
+
+    # A node that comes back must not answer before it knows the current addons and they answer:
+    # until nginx starts, Cloudflare can't connect and uses another node (scripts/beamup-nginx-wait).
+    - name: Install beamup-nginx-wait
+      copy:
+        src: ../../scripts/beamup-nginx-wait
+        dest: /usr/local/bin/
+        mode: 0755
+
+    - name: Create the nginx unit's drop-in directory
+      file:
+        path: /etc/systemd/system/nginx.service.d
+        state: directory
+        mode: 0755
+
+    - name: Start nginx only after Docker, and once this node is ready
+      copy:
+        dest: /etc/systemd/system/nginx.service.d/beamup.conf
+        content: |
+          [Unit]
+          After=docker.service
+          Wants=docker.service
+
+          [Service]
+          ExecStartPre=/usr/local/bin/beamup-nginx-wait
+          TimeoutStartSec=420
+
     # The addons' logs are big, and the default keeps 14 old files
     - name: Keep only one old nginx log
       lineinfile:
@@ -41,6 +73,14 @@
         path: /etc/nginx/nginx.conf
         regexp: '^\s*worker_connections\s'
         line: "\tworker_connections 2000;"
+
+    # Old workers finish their open requests after a reload; don't let them live for hours
+    - name: Limit how long old nginx workers live after a reload
+      lineinfile:
+        path: /etc/nginx/nginx.conf
+        regexp: '^\s*worker_shutdown_timeout\s'
+        line: "worker_shutdown_timeout 60s;"
+        insertafter: '^worker_processes'
 
     - name: Raise the nginx open files limit
       lineinfile:

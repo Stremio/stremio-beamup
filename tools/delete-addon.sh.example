@@ -166,9 +166,12 @@ delete_cloudflare_dns() {
     echo "------------------------------------------"
     echo "Finding CloudFlare DNS record ID for $ADDON_NAME.$DOMAIN"
     local dns_record_id=$(get_cloudflare_dns_record_id)
-    if [ -z "$dns_record_id" ]; then
-        echo "Error: Unable to find DNS record ID for $ADDON_NAME."
-        exit 1
+    if [ -z "$dns_record_id" ] || [ "$dns_record_id" = null ]; then
+        # Zones served by the "*" records have no record per addon
+        echo "No DNS record of its own for $ADDON_NAME.$DOMAIN; nothing to delete."
+        echo "------------------------------------------"
+        echo
+        return
     fi
 
     echo "Deleting CloudFlare DNS record with ID $dns_record_id"

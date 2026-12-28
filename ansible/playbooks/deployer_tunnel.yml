@@ -27,6 +27,12 @@
     swarm_hostnames: "{{ range(0, groups['swarm'] | length) | map('regex_replace', '^(.*)$', 'stremio-beamup-swarm-\\1') | list }}"
     tunnel_units: "{{ swarm_private_ips.split(',') | map('regex_replace', '^(.*)$', 'secure-tunnel@\\1.service') | list }}"
   tasks:
+    # dokku used to get the tunnel key too; it now uses the sync key for everything
+    - name: Remove the tunnel key of user dokku
+      file:
+        path: /home/dokku/.ssh/id_ed25519
+        state: absent
+
     - name: Upload deployer SSH tunnel key for user {{ username }}
       copy:
         src: ../../id_ed25519_deployer_tunnel

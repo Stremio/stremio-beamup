@@ -27,9 +27,11 @@ response=$(curl -s -X GET "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/d
 #To debug response
 #echo $response
 
+# The "*" records (one per swarm node) are never deleted here: every addon needs them.
+# Lists at most 500 records per run; run it again until nothing is left.
 # Extract and display Record IDs, Names, and IPs with jq tool
 echo "Records to be deleted in zone $zone_name:"
-record_info=$(echo $response | jq -r ".result[] | select(.content==\"$TARGET_IP_ADDRESS\") | \"IP: \(.content) - ID: \(.id) - Name: \(.name)\"")
+record_info=$(echo $response | jq -r ".result[] | select(.content==\"$TARGET_IP_ADDRESS\" and (.name | startswith(\"*.\") | not)) | \"IP: \(.content) - ID: \(.id) - Name: \(.name)\"")
 echo "$record_info"
 
 # Confirm action
@@ -40,7 +42,7 @@ then
 fi
 
 # Delete records
-echo $response | jq -r ".result[] | select(.content==\"$TARGET_IP_ADDRESS\") | .id" | while read -r record_id; do
+echo $response | jq -r ".result[] | select(.content==\"$TARGET_IP_ADDRESS\" and (.name | startswith(\"*.\") | not)) | .id" | while read -r record_id; do
   record_name=$(echo $response | jq -r ".result[] | select(.id==\"$record_id\") | .name")
   echo "Deleting $record_name ($record_id)"
   deletion_response=$(curl -s -X DELETE "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records/$record_id" \

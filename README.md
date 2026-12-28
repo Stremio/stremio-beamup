@@ -53,8 +53,9 @@ This can be done in CloudFlare too in the next step, or it can be registered fro
     Make sure to copy and edit the `.tfvars` files from their corresponding `.tfvars.example` if you haven't done so. Fill in the necessary information for your specific environment (either `development`, `production` or other).  
 11. Create a DNS A Record for the deployer's public IP, e.g.: `deployer.beamup.dev`.  
 It can be created in CloudFlare. This DNS can be used with `beamup-cli` to deploy the addons.
-12. Create one DNS A Record named `*` for each swarm node's public IP (three by default), all of them proxied by CloudFlare.  
-They serve every addon: each node's nginx knows all of them. CloudFlare spreads the requests over the nodes, and when it can't connect to one it retries on another. A record for a specific name, like the deployer's, takes precedence over `*`.
+12. Create one DNS A Record named `*` for each swarm node's public IP (`swarm_nodes` of them), all of them proxied by CloudFlare.  
+They serve every addon: each node's nginx knows all of them. CloudFlare spreads the requests over the nodes, and when it can't connect to one it retries on another. A record for a specific name, like the deployer's, takes precedence over `*`.  
+A node that restarts starts nginx only once it is back in the swarm, knows the current addons and they answer (`beamup-nginx-wait`, at most 5 minutes), so until then CloudFlare can't connect and uses the other nodes. To take a node out of service, stop its nginx: deploys and the 5-minute sync don't start it again.
 
 By default, this will bootstrap a single server called `deployer` that can be used to deploy addons and a docker swarm with three nodes where the addons will be deployed.
 
