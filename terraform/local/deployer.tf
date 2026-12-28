@@ -8,9 +8,9 @@ resource "libvirt_volume" "deployer" {
 
 # The controller/deployer server
 resource "libvirt_domain" "deployer" {
-  name   = "stremio-addon-deployer"
-  memory = var.deployer_memory
-  vcpu   = var.deployer_vcpu
+  name      = "stremio-addon-deployer"
+  memory    = var.deployer_memory
+  vcpu      = var.deployer_vcpu
   autostart = var.autostart
 
   cloudinit = libvirt_cloudinit_disk.commoninit.id
@@ -50,8 +50,8 @@ resource "ansible_host" "deployer" {
   groups = ["deployer"]
 
   variables = {
-    greetings   = "from deployer!"
-    some        = "variable"
+    greetings = "from deployer!"
+    some      = "variable"
   }
 }
 
@@ -160,9 +160,21 @@ resource "null_resource" "deployer_tunnel_setup" {
       TF_STATE = "./"
     }
   }
+}
+
+# The registry and one SSH tunnel per swarm node (ansible/playbooks/deployer_tunnel.yml). It runs
+# again when the deployer is replaced or the list of swarm nodes changes, so a new node gets its
+# tunnel and the tunnel of a removed node stops. The playbook can run any number of times.
+resource "null_resource" "deployer_registry_tunnels" {
+  depends_on = [null_resource.deployer_tunnel_setup]
+
+  triggers = {
+    deployer_id       = libvirt_domain.deployer.id
+    swarm_private_ips = join(",", local.swarm_public_ips)
+  }
 
   provisioner "local-exec" {
-    command = "ansible-playbook -T 30 -b -u ${var.username} --ssh-extra-args='-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no' --inventory=${var.terraform_inventory_path} --extra-vars 'username=${var.username}' ${var.project_dir}/ansible/playbooks/deployer_tunnel.yml"
+    command = "ansible-playbook -T 30 -b -u ${var.username} --ssh-extra-args='-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no' --inventory=${var.terraform_inventory_path} --extra-vars 'username=${var.username} swarm_private_ips=${self.triggers.swarm_private_ips}' ${var.project_dir}/ansible/playbooks/deployer_tunnel.yml"
 
     environment = {
       TF_STATE = "./"

@@ -90,6 +90,10 @@ Archives are named `beamup-backup-<YYYYMMDD_HHMMSS>.tar.xz`, or `.tar.xz.age` wh
   are never deleted.
 - Archive, download and log directories are only readable by root.
 
+The registry (`/var/lib/registry`) is not backed up: it holds every addon's image, too much for
+these archives. After losing the deployer, the swarm nodes push the images they run back into it
+(see [Rebuilding a lost deployer](#rebuilding-a-lost-deployer)).
+
 ## Signing
 
 A restore installs files as root, so it must only accept archives this deployer made. Encryption
@@ -141,7 +145,8 @@ anything. Pass `--force` to overwrite such a host on purpose.
 
 It does **not** rebuild the apps unless you pass `--rebuild`. A rebuild runs
 `dokku ps:rebuild --all`, which builds every app again and redeploys it to the swarm. After losing
-only the deployer, the apps are still running on the swarm and a rebuild is not needed.
+only the deployer, the apps are still running on the swarm and don't need a rebuild, but the
+registry was on the deployer and starts empty: the swarm nodes push the images back (step 4 below).
 
 ### Rebuilding a lost deployer
 
@@ -158,16 +163,29 @@ copied `creds/sync/` would otherwise pull production data into another environme
      `--limit deployer`, then `terraform untaint` the resource and apply again.
    - The swarm nodes' `/etc/hosts` gets the new deployer address appended after the old one;
      delete the old line.
-   - The old deployer's sync key stays in the swarm nodes' `authorized_keys`; delete it.
+
+   A replaced deployer makes Terraform run `null_resource.deployer_registry_tunnels` again: it starts
+   the registry and one tunnel per swarm node, and puts the deployer's sync key on the swarm nodes in
+   place of the old one.
 3. On the new deployer, as root:
    ```bash
    beamup-sync verify --online
    beamup-sync list                       # pick the newest archive taken before the incident
    beamup-sync pull <archive-name> --restore
    ```
-   Add `--rebuild` only if the swarm was lost too. When only the deployer was lost, the apps are
-   still running on the swarm, and the next `git push` of each app rebuilds it on the deployer.
-4. Check that `dokku apps:list` shows the apps and that a user can deploy. The restore puts the
+   Add `--rebuild` only if the swarm was lost too.
+4. If the swarm kept running, put the addons' images back into the empty registry. Until then every
+   sync refuses to deploy, so no addon is taken down: a `git push` builds the app but does not
+   deploy it, and the push output says why. On every swarm node, as root:
+   ```bash
+   beamup-registry-reseed      # pushes the image of each addon running on this node
+   ```
+   It skips addons that are already in the registry, so running it twice is harmless. An addon that
+   was not running anywhere has no image to push; the sync then counts it as removed, and its next
+   `git push` brings it back.
+5. On swarm-0, as `beamup`, run `/home/beamup/beamup-sync-swarm.sh`. It must finish without
+   refusing.
+6. Check that `dokku apps:list` shows the apps and that a user can deploy. The restore puts the
    old SSH host keys back, so clients that knew the old deployer connect without a warning.
 
 ### Ban list

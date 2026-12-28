@@ -8,6 +8,13 @@ const request = (http, args) => new Promise((resolve, reject) => http.request(ar
 const START_PORT = 8000
 const TOTAL_APP_LIMIT = 800
 const REGISTRY_URL = 'http://127.0.0.1:5000'
+// `docker stack deploy --prune` removes every running addon that is missing from the registry.
+// delete-addon removes one addon and syncs, so more than one missing means the registry is
+// incomplete, as after the deployer (and with it the registry) was rebuilt. Deploying would take
+// those addons down, so the sync refuses until the registry is whole again; see "Rebuilding a lost
+// deployer" in scripts/beamup-sync/README.md. To remove more addons on purpose, run the sync with
+// BEAMUP_SYNC_MAX_REMOVALS set to their number.
+const MAX_REMOVALS = parseInt(process.env.BEAMUP_SYNC_MAX_REMOVALS || '1', 10)
 
 // https://docs.docker.com/compose/compose-file/04-version-and-name/#version-top-level-element-obsolete
 // Compose Specification is being used
@@ -142,9 +149,18 @@ async function getPortMapping() {
 	return ports
 }
 
+// The addons running now: the services of the beamup stack, named beamup_<addon>.
+async function getRunningApps() {
+	const services = await getJSON(http, { socketPath: '/var/run/docker.sock', path: '/services' })
+	return services
+		.filter(service => (service.Spec.Labels || {})['com.docker.stack.namespace'] === 'beamup')
+		.map(service => service.Spec.Name.replace(/^beamup_/, ''))
+}
+
 async function getConfigs() {
-	const [{ repositories }, portMapping] = await Promise.all([getImages(), getPortMapping()])
-	let startPort = Math.max.apply(null, Object.values(portMapping)) || START_PORT
+	const [{ repositories }, portMapping, runningApps] = await Promise.all([getImages(), getPortMapping(), getRunningApps()])
+	const usedPorts = Object.values(portMapping)
+	let startPort = usedPorts.length ? Math.max(...usedPorts) : START_PORT
 	const apps = repositories.map(imageName => {
 		const name = imageName.split('/').pop()
 		const fullImageName = `localhost:5000/${imageName}:latest`
@@ -152,6 +168,9 @@ async function getConfigs() {
 		return { name, fullImageName, port }
 	})
 	if (apps.length > TOTAL_APP_LIMIT) throw new Error('Total beamup app limit exceeded')
+	const inRegistry = new Set(apps.map(app => app.name))
+	const removed = runningApps.filter(name => !inRegistry.has(name))
+	if (removed.length > MAX_REMOVALS) throw new Error(`Refusing to deploy: ${removed.length} running addons are missing from the registry, and at most ${MAX_REMOVALS} may be removed in one sync. Nothing was changed. If the deployer was rebuilt, push the running images back with beamup-registry-reseed on every swarm node (scripts/beamup-sync/README.md). To remove them on purpose, run the sync with BEAMUP_SYNC_MAX_REMOVALS=${removed.length}.`)
 	const swarmHerokuishCfgs = apps.filter(app => !app.name.includes('docker')).map(app => APP_TMPL(app.name, app.fullImageName, app.port))
 	const swarmDockerfileCfgs = apps.filter(app => app.name.includes('docker')).map(app => APP_DOCKER_TMPL(app.name, app.fullImageName, app.port))
 	const swarmCfgs = swarmHerokuishCfgs.concat(swarmDockerfileCfgs)
@@ -193,4 +212,7 @@ getConfigs().then(cfgs => {
 			})
 		})
 	}
+}).catch(err => {
+	console.error(err.message)
+	process.exit(1)
 })

@@ -122,7 +122,7 @@ Subsystem sftp	/usr/lib/openssh/sftp-server
 #	PermitTTY no
 #	ForceCommand cvs server
 
-ClientAliveInterval 120
+ClientAliveInterval 30
 PasswordAuthentication no
 AllowUsers beamup dokku
 

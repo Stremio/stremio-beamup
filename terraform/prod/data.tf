@@ -21,7 +21,6 @@ data "template_file" "ssh_tunnel_service" {
 
   vars = {
     username = "${var.username}"
-    target   = "${cherryservers_server.swarm.0.ip_addresses[0].address}"
   }
 }
 
