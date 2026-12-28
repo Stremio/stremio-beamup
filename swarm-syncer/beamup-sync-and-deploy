@@ -4,7 +4,9 @@
 # The registry runs on the deployer and every swarm node reaches it on localhost:5000
 # through an SSH tunnel opened by the deployer (secure-tunnel@.service).
 
-beamup-sync-swarm apps.yaml apps.conf
+# When the sync fails or refuses (see beamup-sync-swarm), deploy nothing rather than an older
+# apps.yaml. At first provisioning the tunnels don't exist yet and the sync always fails.
+beamup-sync-swarm apps.yaml apps.conf || { echo "Sync failed; nothing deployed."; exit 0; }
 APPS_COUNT=`cat apps.yaml | grep image | wc -l`
 if [ $APPS_COUNT -gt 0 ] ; then
 	docker stack deploy --prune --compose-file apps.yaml beamup

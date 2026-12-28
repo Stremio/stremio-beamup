@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+
+# Push the images of the addons running on this node back into the registry.
+#
+# The registry runs on the deployer. When the deployer is rebuilt, the registry starts empty while
+# the addons keep running on the swarm, and every sync refuses to deploy until the registry lists
+# them again (see beamup-sync-swarm). Run this as root on every swarm node: each node pushes the
+# image of each addon it runs, the exact image it runs. Addons that already have an image in the
+# registry are skipped, so it can run again. See "Rebuilding a lost deployer" in
+# scripts/beamup-sync/README.md.
+
+set -euo pipefail
+
+REGISTRY=localhost:5000
+
+if ! curl -sf -o /dev/null "http://$REGISTRY/v2/"; then
+	echo "The registry does not answer on $REGISTRY. Is this node's tunnel up (secure-tunnel@<this node's private address> on the deployer)?"
+	exit 1
+fi
+
+pushed=0
+skipped=0
+failed=0
+# One line per running addon container: the image it was started from and the local image id.
+while read -r image_ref image_id; do
+	repo="${image_ref%%@*}"                      # localhost:5000/dokku/<addon>:latest
+	[[ "${repo##*/}" == *:* ]] && repo="${repo%:*}"  # localhost:5000/dokku/<addon>
+	path="${repo#"$REGISTRY"/}"                  # dokku/<addon>
+	[[ "$repo" == "$REGISTRY/dokku/"* ]] || continue
+	if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://$REGISTRY/v2/$path/tags/list")" = 200 ]; then
+		skipped=$((skipped + 1))
+		continue
+	fi
+	if docker tag "$image_id" "$repo:latest" && docker push -q "$repo:latest" >/dev/null; then
+		echo "pushed $path"
+		pushed=$((pushed + 1))
+	else
+		echo "FAILED $path"
+		failed=$((failed + 1))
+	fi
+done < <(docker ps -q --filter label=com.docker.stack.namespace=beamup | xargs -r docker inspect -f '{{.Config.Image}} {{.Image}}' | sort -u)
+
+echo "Pushed $pushed, already in the registry $skipped, failed $failed."
+[ "$failed" = 0 ]
