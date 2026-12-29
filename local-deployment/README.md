@@ -45,11 +45,7 @@ wget https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericclou
 3. Start an ssh-agent e.g. ``eval `ssh-agent` `` & load the key from step 1 into the agent - `ssh-add id_deploy`.
 4. Create an ['authorized_keys'](https://www.ssh.com/ssh/authorized_keys/) containing the public keys of users who should access the deployment, including the public SSH Key generated in previous step.
 5. Run `touch id_ed25519_deployer_sync.pub` to workaround a TF0.12 issue.
-6. Setup CloudFlare
-    1. `touch creds/cloudflare_zone_id`.
-    2. `touch creds/cloudflare_token`.
-
-7. Setup Terraform and apply configurations:
+6. Setup Terraform and apply configurations:
     - cd into the terraform/local directory:
       ```bash
       cd terraform/local
@@ -64,7 +60,7 @@ wget https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-genericclou
       ```
     Make sure to copy and edit the `.tfvars` files from `dev.tfvars.example` if you haven't done so. Fill in the necessary information for your specific environment.  
 
-8. Configure DNS 
+7. Configure DNS 
    Script has two modes, proxy and direct. Proxy is to use access URLs from outside this main machine if it's virtualized, it uses iptables to configure port forwarding. Direct would be to access the addons from this main machine aka the Ubuntu.
    
    Run from project root dir

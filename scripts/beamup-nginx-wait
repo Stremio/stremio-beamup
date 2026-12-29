@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+
+# Runs as root before nginx starts (ExecStartPre, see swarm_nginx.yml). A node that comes back after
+# being down still has the addons from before in its nginx config, and until Docker's routing mesh is
+# up every addon's port refuses connections. While nginx is not started, Cloudflare cannot connect to
+# this node and uses another one; once nginx answers, its answers count. So wait until this node is
+# back in the swarm, write the current config (checked with nginx -t), and wait until running addons
+# answer on their ports.
+#
+# Never keeps nginx down for good: every step has a deadline (WAIT_SECONDS in all, each Docker call
+# at most 10-15 seconds), then nginx starts with the config it has. Always exits 0.
+
+WAIT_SECONDS=240
+CONF=/home/beamup/apps.conf
+LOCK=/run/lock/beamup-sync-nginx.lock # the same lock as `beamup-swarm-entry sync-nginx`
+end=$(( $(date +%s) + WAIT_SECONDS ))
+left() { echo $(( end - $(date +%s) )); }
+limit() { local l; l=$(left); [ "$l" -gt "$1" ] && l=$1; [ "$l" -lt 1 ] && l=1; echo "$l"; } # seconds for one call
+log() { echo "beamup-nginx-wait: $*"; }
+
+if ! command -v docker >/dev/null; then
+	log "no docker here, nothing to wait for"
+	exit 0
+fi
+
+# 1. This node is back in the swarm, as a ready manager (every node is one).
+while [ "$(left)" -gt 0 ]; do
+	state=$(timeout "$(limit 10)" docker info --format '{{.Swarm.LocalNodeState}} {{.Swarm.ControlAvailable}}' 2>/dev/null)
+	case "$state" in
+		"inactive "*) log "not part of a swarm, nothing to wait for"; exit 0 ;;
+		"active true") [ "$(timeout "$(limit 10)" docker node inspect self --format '{{.Status.State}}' 2>/dev/null)" = ready ] && break ;;
+	esac
+	sleep 3
+done
+[ "$(left)" -gt 0 ] || { log "the swarm was not ready after ${WAIT_SECONDS}s, starting nginx anyway"; exit 0; }
+
+# 2. The current addons, without reloading nginx (it is not running yet), under the sync's lock.
+#    The lock file belongs to beamup: open it without creating it (root can't open another user's
+#    file in /run/lock with O_CREAT, fs.protected_regular).
+runuser -u beamup -- touch "$LOCK"
+exec 9<"$LOCK"
+if flock -w "$(limit 60)" 9; then
+	cp -p "$CONF" "$CONF.before-start" 2>/dev/null
+	if ! runuser -u beamup -- timeout "$(limit 60)" beamup-sync-nginx --no-reload "$CONF"; then
+		log "could not write the current config, starting with the one from before"
+	elif ! nginx -t -q -g 'daemon on; master_process on;' 2>/dev/null; then
+		log "nginx rejects the current config, starting with the one from before"
+		cp "$CONF.before-start" "$CONF"
+	fi
+	rm -f "$CONF.before-start"
+else
+	log "another sync holds the lock, starting with the config there is"
+fi
+exec 9<&-
+
+# 3. The routing mesh answers: any HTTP answer from one of up to three addons that have running
+#    tasks somewhere in the swarm (an addon whose tasks all failed never answers).
+ports=$(timeout "$(limit 15)" docker service ls --filter label=com.docker.stack.namespace=beamup --format '{{.Replicas}}|{{.Ports}}' 2>/dev/null \
+	| awk -F'|' '{ split($1, r, "/"); if (r[1] + 0 > 0 && match($2, /:[0-9]+->/)) print substr($2, RSTART + 1, RLENGTH - 3) }' | head -3)
+[ -n "$ports" ] || { log "no running addons"; exit 0; }
+while [ "$(left)" -gt 0 ]; do
+	for p in $ports; do
+		[ "$(curl -s -m "$(limit 3)" -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/")" != 000 ] && { log "ready"; exit 0; }
+	done
+	sleep 3
+done
+log "the addons did not answer after ${WAIT_SECONDS}s, starting nginx anyway"
+exit 0

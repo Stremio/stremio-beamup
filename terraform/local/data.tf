@@ -27,12 +27,6 @@ data "template_file" "beamup_sync_swarm" {
   template = file("${var.project_dir}/ansible/files/beamup-sync-swarm.sh.tpl")
 
   depends_on = [libvirt_domain.swarm]
-
-  vars = {
-    cloudflare_token   = trimspace(file("${var.project_dir}/creds/cloudflare_token"))
-    cloudflare_zone_id = trimspace(file("${var.project_dir}/creds/cloudflare_zone_id"))
-    cf_origin_ips      = local.swarm_manager_public_ip
-  }
 }
 
 data "template_file" "user_data" {

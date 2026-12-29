@@ -12,7 +12,7 @@ To deploy this yourself, you'll need:
 * [Terraform](https://www.terraform.io/downloads.html) - tested with version 1.9.x
 * [Ansible](https://docs.ansible.com/ansible/latest/installation_guide/intro_installation.html) - tested with ansible community package 7.7
 * A domain name
-* A [CloudFlare account](https://www.cloudflare.com/) and API token
+* A [CloudFlare account](https://www.cloudflare.com/)
 
 ## Deployment
 
@@ -29,8 +29,6 @@ This can be done in CloudFlare too in the next step, or it can be registered fro
 8. Setup CloudFlare
     1. Create an account on [CloudFlare](https://www.cloudflare.com).
     2. Follow the on-screen instructions to add your domain (also known as a 'zone' or 'site').
-    3. Once the zone is added, locate and note down the Zone ID. Add this to a `cloudflare_zone_id` file in the `creds/` directory.
-    4. Create an API Token within CloudFlare with the permission of DNS:Edit for the zone you just created. Save this token to a `cloudflare_token` file in the `creds/` directory.
 9. Configure beamup-sync (OPTIONAL)
     1. Copy [scripts/beamup-sync/sync.conf.example](scripts/beamup-sync/sync.conf.example) to `creds/sync/sync.conf` and fill in your beamup-sync settings (remotes, retention, encryption, etc.). See [scripts/beamup-sync/README.md](scripts/beamup-sync/README.md) for details.
     2. If you use encrypted or signed backups, or rsync over SSH, generate a sync keypair:
@@ -55,6 +53,9 @@ This can be done in CloudFlare too in the next step, or it can be registered fro
     Make sure to copy and edit the `.tfvars` files from their corresponding `.tfvars.example` if you haven't done so. Fill in the necessary information for your specific environment (either `development`, `production` or other).  
 11. Create a DNS A Record for the deployer's public IP, e.g.: `deployer.beamup.dev`.  
 It can be created in CloudFlare. This DNS can be used with `beamup-cli` to deploy the addons.
+12. Create one DNS A Record named `*` for each swarm node's public IP (`swarm_nodes` of them), all of them proxied by CloudFlare.  
+They serve every addon: each node's nginx knows all of them. CloudFlare spreads the requests over the nodes, and when it can't connect to one it retries on another. A record for a specific name, like the deployer's, takes precedence over `*`.  
+A node that restarts starts nginx only once it is back in the swarm, knows the current addons and they answer (`beamup-nginx-wait`, at most 5 minutes), so until then CloudFlare can't connect and uses the other nodes. To take a node out of service: `systemctl disable --now nginx` (deploys and the 5-minute sync don't start it, and neither does a reboot; running `swarm_nginx.yml` again turns it back on).
 
 By default, this will bootstrap a single server called `deployer` that can be used to deploy addons and a docker swarm with three nodes where the addons will be deployed.
 

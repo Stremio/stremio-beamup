@@ -2,7 +2,6 @@
 
 const fs = require('fs')
 const http = require('http')
-const https = require('https')
 const request = (http, args) => new Promise((resolve, reject) => http.request(args, resolve).on('error', reject).end(args.body))
 
 const START_PORT = 8000
@@ -75,53 +74,11 @@ const APP_DOCKER_TMPL = (appName, image, port) => `   ${appName}:
 //        - subnet: 10.2.0.0/16
 //`
 
-const APP_NGINX_TMPL = (appName, port) => `proxy_cache_path /var/lib/nginx/cache_${appName} levels=1:2 keys_zone=${appName}_cache:10m max_size=1g inactive=10m use_temp_path=off manager_files=50000 manager_threshold=10000ms manager_sleep=1ms loader_files=2000 loader_threshold=1000ms loader_sleep=2ms;
-upstream ${appName} {
-        server 127.0.0.1:${port};
-        keepalive 300;
-}
-
-server {
-        server_name ~^${appName}\\.;
-        access_log     /var/log/nginx/nginx.vhost.access.log;
-        error_log      /var/log/nginx/nginx.vhost.error.log;
-        #listen     443;
-        #ssl        on;
-        #ssl_certificate  /etc/nginx/cert.pem;
-        #ssl_certificate_key /etc/nginx/cert.key;
-        listen 80;
-        location / {
-                if ($request_method = 'OPTIONS') {
-                       add_header 'Access-Control-Allow-Origin' '*';
-                       add_header 'Access-Control-Allow-Methods' 'GET,HEAD,PUT,PATCH,POST,DELETE';
-                       # 2 days
-                       add_header 'Access-Control-Max-Age' 172800;
-                       return 204;
-                }
-                proxy_pass http://${appName};
-                proxy_http_version 1.1;
-                proxy_set_header Connection "";
-                proxy_cache ${appName}_cache;
-                proxy_cache_use_stale error timeout http_500 http_502 http_503 http_504 updating;
-                # this setting is too much, cause with two layers of cache it means that the top layer will index a stale resp
-                #proxy_cache_background_update on;
-                proxy_cache_lock on;
-                proxy_hide_header X-Powered-By;
-                proxy_buffering on;
-                proxy_cache_valid 200 302 2h;
-                add_header X-Cache-Status $upstream_cache_status;
-        }
-}
-
-`
-
 async function getJSON(http, opts) {
 	const res = await request(http, opts)
 	if (res.statusCode !== 200) {
-		if (opts.hostname != 'api.cloudflare.com') {
-			console.log(opts)
-			throw new Error(`returned status ${res.statusCode}`)
-		}
+		console.log(opts)
+		throw new Error(`returned status ${res.statusCode}`)
 	}
 	res.setEncoding('utf8')
 	return new Promise((resolve, reject) => {
@@ -176,43 +133,15 @@ async function getConfigs() {
 	const swarmCfgs = swarmHerokuishCfgs.concat(swarmDockerfileCfgs)
 // This line should be used if networkCfg var is being enabled
 //	const swarmCfgs = swarmHerokuishCfgs.concat(swarmDockerfileCfgs,networkCfg)
-	const nginxCfgs = apps.map(app => APP_NGINX_TMPL(app.name, app.port))
-	return {
-		swarm: [HEADER].concat(swarmCfgs).join('\n'),
-		nginx: nginxCfgs.join('\n'),
-		apps
-	}
+	return [HEADER].concat(swarmCfgs).join('\n')
 }
 
 const swarmCfg = process.argv[2]
-const nginxCfg = process.argv[3]
-if (!(swarmCfg && swarmCfg.endsWith('.yaml') && nginxCfg && nginxCfg.endsWith('.conf'))) {
-	console.log('usage: beamup-sync-swarm <path to swarm yaml> <path to nginx config>')
+if (!(swarmCfg && swarmCfg.endsWith('.yaml'))) {
+	console.log('usage: beamup-sync-swarm <path to swarm yaml>')
 	process.exit(1)
 }
-getConfigs().then(cfgs => {
-	fs.writeFileSync(swarmCfg, cfgs.swarm)
-	fs.writeFileSync(nginxCfg, cfgs.nginx)
-	if (process.env.CF_TOKEN && process.env.CF_ORIGIN_IPS && process.env.CF_ZONE_ID) {
-		const ips = process.env.CF_ORIGIN_IPS.split(',')
-		cfgs.apps.forEach(app => {
-			// @TODO: err handling, taking care of old records
-			ips.forEach(ip => {
-				const body = JSON.stringify({ type: 'A', name: app.name, content: ip, ttl: 120, proxied: true })
-				getJSON(https, {
-					hostname: 'api.cloudflare.com',
-					path: `/client/v4/zones/${process.env.CF_ZONE_ID}/dns_records`,
-					headers: {
-						'content-type': 'application/json',
-						authorization: `Bearer ${process.env.CF_TOKEN}`
-					},
-					method: 'POST',
-					body
-				})
-			})
-		})
-	}
-}).catch(err => {
+getConfigs().then(cfg => fs.writeFileSync(swarmCfg, cfg)).catch(err => {
 	console.error(err.message)
 	process.exit(1)
 })

@@ -250,7 +250,7 @@ resource "null_resource" "swarm_deployer_script" {
   }
 
   provisioner "local-exec" {
-    command = "ansible -m lineinfile -b -u ${var.username} --ssh-extra-args='-o StrictHostKeyChecking=no' -a \"dest=/etc/sudoers regexp='^(.*)beamup(.*)' line='beamup ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx'\" --inventory=${var.terraform_inventory_path} swarm"
+    command = "ansible -m lineinfile -b -u ${var.username} --ssh-extra-args='-o StrictHostKeyChecking=no' -a \"dest=/etc/sudoers regexp='^(.*)beamup(.*)' line='beamup ALL=(ALL) NOPASSWD: /bin/systemctl restart nginx, /bin/systemctl try-reload-or-restart nginx'\" --inventory=${var.terraform_inventory_path} swarm"
 
     environment = {
       TF_STATE = "./"

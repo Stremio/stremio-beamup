@@ -20,3 +20,9 @@
         src: ../../scripts/server-stats
         dest: /usr/local/bin/
         mode: 0755
+
+    - name: Install the script that updates nginx's addons
+      ansible.builtin.copy:
+        src: ../../swarm-syncer/beamup-sync-nginx
+        dest: /usr/local/bin/
+        mode: 0755

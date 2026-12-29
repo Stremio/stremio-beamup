@@ -3,4 +3,5 @@
 cd /home/beamup/
 echo "Let's wait 5 seconds for registry to update new addons"
 sleep 5
-CF_TOKEN=${cloudflare_token} CF_ORIGIN_IPS=${cf_origin_ips} CF_ZONE_ID=${cloudflare_zone_id} beamup-sync-swarm $HOME/apps.yaml $HOME/apps.conf && docker stack deploy --prune --compose-file $HOME/apps.yaml beamup && sudo systemctl restart nginx
+beamup-sync-swarm $HOME/apps.yaml && docker stack deploy --prune --compose-file $HOME/apps.yaml beamup \
+	&& { beamup-swarm-entry sync-nginx || echo "Warning: this node's nginx did not update, it retries every 5 minutes"; }
