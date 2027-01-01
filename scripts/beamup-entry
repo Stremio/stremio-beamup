@@ -97,7 +97,7 @@ then
         exit 1
 fi
 
-if [ "$1" = "git-receive-pack" ] || [ "$1" = "config:set" ] || [ "$1" = "config:get" ] || [ "$1" = "logs" ] || [ "$1" = "delete-addon" ];
+if [ "$1" = "git-receive-pack" ] || [ "$1" = "config:set" ] || [ "$1" = "config:get" ] || [ "$1" = "config:show" ] || [ "$1" = "logs" ] || [ "$1" = "delete-addon" ];
 then
         # Check app name
         # NOTE: this is safe because GitHub usernames cannot have `-` in them
